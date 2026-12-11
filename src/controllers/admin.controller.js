@@ -1,0 +1,146 @@
+import bcrypt from "bcryptjs";
+import { pool } from "../db.js";
+import { createAccessToken } from "../libs/jwt.js";
+import { cookieOptionsFor, clearCookieOptions, ttlMsFor } from "../config.js";
+
+const ADMIN_ROLES = ["admin", "superadmin"];
+
+//#region Login de Administrador
+export const loginAdmin = async (req, res) => {
+  const { correoRegistro, password } = req.body;
+  const remember = req.body.remember !== false;
+
+  try {
+    const result = await pool.query(
+      "SELECT idusuario, nombres, apellidos, correoregistro, password, rol, token_version FROM usuarios WHERE correoregistro=$1",
+      [correoRegistro]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(400).json({ message: "Credenciales inválidas" });
+    }
+
+    const admin = result.rows[0];
+
+    if (!ADMIN_ROLES.includes(admin.rol)) {
+      return res
+        .status(403)
+        .json({ message: "Esta cuenta no tiene rol de administrador" });
+    }
+
+    const validPassword = await bcrypt.compare(password, admin.password);
+    if (!validPassword) {
+      return res.status(400).json({ message: "Credenciales inválidas" });
+    }
+
+    const token = await createAccessToken(
+      {
+        id: admin.idusuario,
+        correoRegistro: admin.correoregistro,
+        rol: admin.rol,
+        version: admin.token_version,
+        remember,
+      },
+      ttlMsFor(remember)
+    );
+
+    res.cookie("admin_token", token, cookieOptionsFor(remember));
+    return res.json({
+      id: admin.idusuario,
+      nombres: admin.nombres,
+      apellidos: admin.apellidos,
+      correoRegistro: admin.correoregistro,
+      rol: admin.rol,
+    });
+  } catch (error) {
+    console.error("[admin:loginAdmin] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
+//#region Logout de Administrador
+export const logoutAdmin = (req, res) => {
+  res.clearCookie("admin_token", clearCookieOptions);
+  return res.sendStatus(200);
+};
+//#endregion
+
+//#region Verificación de Sesión de Administrador
+export const verifyAdmin = (req, res) => {
+  return res.json(req.admin);
+};
+//#endregion
+
+//#region Listar Usuarios Registrados
+export const listarUsuarios = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT idusuario, nombres, apellidos, correoregistro, rol, test_enviado, creado_en
+       FROM usuarios
+       ORDER BY creado_en DESC, idusuario DESC`
+    );
+
+    return res.json(result.rows);
+  } catch (error) {
+    console.error("[admin:listarUsuarios] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
+//#region Listar Cuentas de Administración
+export const listarAdmins = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT idusuario, nombres, apellidos, correoregistro, rol, creado_en
+       FROM usuarios
+       WHERE rol = 'admin' OR rol = 'superadmin'
+       ORDER BY rol DESC, creado_en DESC, idusuario DESC`
+    );
+
+    return res.json(result.rows);
+  } catch (error) {
+    console.error("[admin:listarAdmins] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
+//#region Crear Cuenta de Administración
+export const crearAdmin = async (req, res) => {
+  const { nombres, apellidos, correoRegistro, password } = req.body;
+
+  try {
+    const exists = await pool.query(
+      "SELECT idusuario FROM usuarios WHERE correoregistro=$1",
+      [correoRegistro]
+    );
+
+    if (exists.rows.length > 0) {
+      return res
+        .status(409)
+        .json({ message: "El correo ingresado ya está registrado" });
+    }
+
+    const passwordCrypted = await bcrypt.hash(password, 10);
+
+    const result = await pool.query(
+      `INSERT INTO usuarios (nombres, apellidos, correoregistro, password, rol)
+       VALUES ($1, $2, $3, $4, 'admin')
+       RETURNING idusuario, nombres, apellidos, correoregistro, rol, creado_en`,
+      [nombres || null, apellidos || null, correoRegistro, passwordCrypted]
+    );
+
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error?.code === "23505") {
+      return res
+        .status(409)
+        .json({ message: "El correo ingresado ya está registrado" });
+    }
+    console.error("[admin:crearAdmin] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion

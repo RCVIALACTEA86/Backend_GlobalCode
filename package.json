@@ -1,0 +1,38 @@
+{
+  "name": "back_globalcode",
+  "version": "1.0.0",
+  "description": "Backend de GlobalCode con registro e inicio de sesión",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "set-password": "node scripts/setPassword.mjs",
+    "db:create": "node scripts/createDatabase.mjs",
+    "init-db": "node scripts/initDb.mjs",
+    "create-user": "node scripts/createUser.mjs",
+    "setup:local": "npm run db:create && npm run init-db && npm run create-user",
+    "db:init:remote": "node --env-file=.env.remote scripts/initDb.mjs",
+    "db:query": "node scripts/dbQuery.mjs",
+    "db:query:remote": "node --env-file=.env.remote scripts/dbQuery.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.6",
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "pg": "^8.13.1",
+    "stripe": "^23.3.0",
+    "zod": "^3.22.4"
+  }
+}

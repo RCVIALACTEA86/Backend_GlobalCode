@@ -1,0 +1,61 @@
+import { Router } from "express";
+import { validateSchema } from "../middlewares/validator.middleware.js";
+import { adminAuthRequired, superadminRequired } from "../middlewares/adminAuth.js";
+import {
+  adminLoginSchema,
+  crearAdminSchema,
+  crearFolioEmpresaSchema,
+  crearFolioAccesoSchema,
+} from "../schemas/admin.schema.js";
+import {
+  loginAdmin,
+  logoutAdmin,
+  verifyAdmin,
+  listarUsuarios,
+  listarAdmins,
+  crearAdmin,
+} from "../controllers/admin.controller.js";
+import {
+  listarFoliosEmpresas,
+  crearFolioEmpresa,
+  eliminarFolioEmpresa,
+  listarFoliosAccesos,
+  crearFolioAcceso,
+  eliminarFolioAcceso,
+} from "../controllers/adminFolios.controller.js";
+
+const router = Router();
+
+router.post("/login", validateSchema(adminLoginSchema), loginAdmin);
+router.post("/logout", logoutAdmin);
+router.get("/verify", adminAuthRequired, verifyAdmin);
+
+router.get("/usuarios", adminAuthRequired, listarUsuarios);
+router.get("/admins", adminAuthRequired, listarAdmins);
+router.post(
+  "/admins",
+  adminAuthRequired,
+  superadminRequired,
+  validateSchema(crearAdminSchema),
+  crearAdmin
+);
+
+router.get("/folios/empresas", adminAuthRequired, listarFoliosEmpresas);
+router.post(
+  "/folios/empresas",
+  adminAuthRequired,
+  validateSchema(crearFolioEmpresaSchema),
+  crearFolioEmpresa
+);
+router.delete("/folios/empresas/:folio", adminAuthRequired, eliminarFolioEmpresa);
+
+router.get("/folios/accesos", adminAuthRequired, listarFoliosAccesos);
+router.post(
+  "/folios/accesos",
+  adminAuthRequired,
+  validateSchema(crearFolioAccesoSchema),
+  crearFolioAcceso
+);
+router.delete("/folios/accesos/:id", adminAuthRequired, eliminarFolioAcceso);
+
+export default router;
