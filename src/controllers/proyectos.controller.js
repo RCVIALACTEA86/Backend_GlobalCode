@@ -178,7 +178,10 @@ export const enviarPeticionTest = async (req, res) => {
     }
 
     if (String(accesoFolio.rows[0].estatus).trim().toLowerCase() !== "activo") {
-      return res.status(403).json({ message: "El Folio de Acceso no está activo" });
+      return res.status(403).json({
+        code: "FOLIO_ACCESO_CADUCADO",
+        message: "El Folio de Acceso ha caducado, imposible enviar petición de Test.",
+      });
     }
 
     const { rows } = await pool.query(

@@ -27,7 +27,10 @@ export const validarFolioAcceso = async (req, res) => {
 
     const acceso = rows[0];
     if (String(acceso.estatus).trim().toLowerCase() !== "activo") {
-      return res.status(403).json({ message: "El Folio de Acceso no está activo" });
+      return res.status(403).json({
+        code: "FOLIO_ACCESO_CADUCADO",
+        message: "El Folio de Acceso ha caducado, imposible enviar petición de Test.",
+      });
     }
 
     return res.json(acceso);

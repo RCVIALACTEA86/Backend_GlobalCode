@@ -78,6 +78,7 @@ export const listarUsuarios = async (req, res) => {
     const result = await pool.query(
       `SELECT idusuario, nombres, apellidos, correoregistro, rol, test_enviado, creado_en
        FROM usuarios
+       WHERE rol IS NULL OR rol NOT IN ('admin', 'superadmin')
        ORDER BY creado_en DESC, idusuario DESC`
     );
 

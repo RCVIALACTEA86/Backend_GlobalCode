@@ -55,6 +55,15 @@ export const crearFolioAccesoSchema = z.object({
     .trim()
     .min(1, { message: "Los apellidos del aspirante son requeridos" })
     .max(255),
+  correo: z
+    .string({ required_error: "correo es requerido" })
+    .trim()
+    .toLowerCase()
+    .email({ message: "Correo del aspirante no válido" }),
   folio: folioField,
   estatus: z.string().trim().max(30).optional(),
 });
+
+export const actualizarFolioEmpresaSchema = crearFolioEmpresaSchema;
+
+export const actualizarFolioAccesoSchema = crearFolioAccesoSchema;

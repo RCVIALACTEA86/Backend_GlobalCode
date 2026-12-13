@@ -6,6 +6,8 @@ import {
   crearAdminSchema,
   crearFolioEmpresaSchema,
   crearFolioAccesoSchema,
+  actualizarFolioEmpresaSchema,
+  actualizarFolioAccesoSchema,
 } from "../schemas/admin.schema.js";
 import {
   loginAdmin,
@@ -18,9 +20,11 @@ import {
 import {
   listarFoliosEmpresas,
   crearFolioEmpresa,
+  actualizarFolioEmpresa,
   eliminarFolioEmpresa,
   listarFoliosAccesos,
   crearFolioAcceso,
+  actualizarFolioAcceso,
   eliminarFolioAcceso,
 } from "../controllers/adminFolios.controller.js";
 
@@ -47,6 +51,12 @@ router.post(
   validateSchema(crearFolioEmpresaSchema),
   crearFolioEmpresa
 );
+router.put(
+  "/folios/empresas/:folio",
+  adminAuthRequired,
+  validateSchema(actualizarFolioEmpresaSchema),
+  actualizarFolioEmpresa
+);
 router.delete("/folios/empresas/:folio", adminAuthRequired, eliminarFolioEmpresa);
 
 router.get("/folios/accesos", adminAuthRequired, listarFoliosAccesos);
@@ -55,6 +65,12 @@ router.post(
   adminAuthRequired,
   validateSchema(crearFolioAccesoSchema),
   crearFolioAcceso
+);
+router.put(
+  "/folios/accesos/:id",
+  adminAuthRequired,
+  validateSchema(actualizarFolioAccesoSchema),
+  actualizarFolioAcceso
 );
 router.delete("/folios/accesos/:id", adminAuthRequired, eliminarFolioAcceso);
 

@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS accesos (
   id                    SERIAL PRIMARY KEY,
   nombres_aspirante     VARCHAR(255) NOT NULL,
   apellidos_aspirante   VARCHAR(255) NOT NULL,
+  correo_aspirante      VARCHAR(180),
   folio                 CHAR(12) NOT NULL UNIQUE,
   fecha                 TIMESTAMP NOT NULL DEFAULT now(),
   estatus               VARCHAR(30) NOT NULL DEFAULT 'activo'
@@ -156,6 +157,10 @@ CREATE TABLE IF NOT EXISTS accesos (
 
 ALTER TABLE accesos ALTER COLUMN folio TYPE CHAR(12);
 UPDATE accesos SET folio = 'ACCESO000001' WHERE folio = 'ACCESO0001';
+
+-- Correo del aspirante anclado al folio (instalaciones existentes).
+ALTER TABLE accesos
+  ADD COLUMN IF NOT EXISTS correo_aspirante VARCHAR(180);
 
 INSERT INTO accesos (nombres_aspirante, apellidos_aspirante, folio, estatus)
 VALUES ('Aspirante', 'Prueba', 'ACCESO000001', 'activo')
