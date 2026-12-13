@@ -16,7 +16,7 @@ export const validarFolioAcceso = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      `SELECT id, nombres_aspirante, apellidos_aspirante, folio, fecha, estatus
+      `SELECT id, nombres_aspirante, apellidos_aspirante, correo_aspirante, folio, fecha, estatus
          FROM accesos WHERE folio = $1`,
       [folio]
     );
@@ -30,6 +30,19 @@ export const validarFolioAcceso = async (req, res) => {
       return res.status(403).json({
         code: "FOLIO_ACCESO_CADUCADO",
         message: "El Folio de Acceso ha caducado, imposible enviar petición de Test.",
+      });
+    }
+
+    const correoUsuario = String(req.user?.correoRegistro ?? "")
+      .trim()
+      .toLowerCase();
+    const correoAspirante = String(acceso.correo_aspirante ?? "")
+      .trim()
+      .toLowerCase();
+    if (!correoAspirante || correoAspirante !== correoUsuario) {
+      return res.status(403).json({
+        code: "FOLIO_ACCESO_AJENO",
+        message: "El Folio de Acceso no corresponde a tu cuenta.",
       });
     }
 
