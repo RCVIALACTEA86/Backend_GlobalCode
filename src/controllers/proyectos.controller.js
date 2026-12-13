@@ -1,7 +1,7 @@
 import { pool } from "../db.js";
 import { loadAcceso } from "../libs/acceso.js";
 
-const TIPOS_REQUERIDOS = ["backend", "frontend", "readme"];
+const TIPOS_REQUERIDOS = ["backend", "frontend", "bd", "readme"];
 const FOLIO_REGEX = /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{12}$/;
 
 export const subirProyecto = async (req, res) => {
@@ -27,7 +27,7 @@ export const subirProyecto = async (req, res) => {
     }
 
     const tipoSolicitado = req.body.tipo;
-    const tipo = ["frontend", "readme"].includes(tipoSolicitado)
+    const tipo = ["frontend", "readme", "bd"].includes(tipoSolicitado)
       ? tipoSolicitado
       : "backend";
 
@@ -206,8 +206,9 @@ export const enviarPeticionTest = async (req, res) => {
     const faltantes = TIPOS_REQUERIDOS.filter((tipo) => !tipos.has(tipo));
 
     if (faltantes.length > 0) {
+      const etiquetas = { backend: "backend", frontend: "frontend", bd: "base de datos", readme: "readme" };
       return res.status(409).json({
-        message: `Faltan archivos: ${faltantes.join(", ")}`,
+        message: `Faltan archivos: ${faltantes.map((tipo) => etiquetas[tipo] ?? tipo).join(", ")}`,
         faltantes,
       });
     }
