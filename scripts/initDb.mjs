@@ -64,6 +64,10 @@ ALTER TABLE usuarios
 ALTER TABLE usuarios
   ADD COLUMN IF NOT EXISTS documentacion_descargada_en TIMESTAMPTZ;
 
+-- Sección "Documentación & Perfiles": el administrador la habilita por usuario.
+ALTER TABLE usuarios
+  ADD COLUMN IF NOT EXISTS perfiles_habilitado BOOLEAN NOT NULL DEFAULT false;
+
 -- Índice para resolver eventos de Stripe por cliente (filtro de webhook).
 CREATE INDEX IF NOT EXISTS idx_usuarios_stripe_customer
   ON usuarios (stripe_customer_id);
@@ -165,6 +169,19 @@ ALTER TABLE accesos
 INSERT INTO accesos (nombres_aspirante, apellidos_aspirante, folio, estatus)
 VALUES ('Aspirante', 'Prueba', 'ACCESO000001', 'activo')
 ON CONFLICT (folio) DO NOTHING;
+
+-- Documentación & Perfiles: un solo archivo .zip/.rar por usuario con sus
+-- documentos escaneados (CURP, INE, estudios y comprobante de domicilio).
+CREATE TABLE IF NOT EXISTS perfiles (
+  idperfil        SERIAL PRIMARY KEY,
+  idusuario       INTEGER NOT NULL UNIQUE REFERENCES usuarios(idusuario) ON DELETE CASCADE,
+  nombre_archivo  VARCHAR(255) NOT NULL,
+  mimetype        VARCHAR(120),
+  tamano          INTEGER NOT NULL,
+  contenido       BYTEA NOT NULL,
+  creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 // Cuenta superadministrador inicial (credenciales configurables por entorno).

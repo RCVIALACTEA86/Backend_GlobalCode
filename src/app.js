@@ -10,6 +10,7 @@ import adminRoutes from "./routes/admin.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
 import empresasRoutes from "./routes/empresas.routes.js";
 import accesosRoutes from "./routes/accesos.routes.js";
+import perfilesRoutes from "./routes/perfiles.routes.js";
 import { webhook as stripeWebhook } from "./controllers/payments.controller.js";
 
 const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5120")
@@ -58,5 +59,6 @@ app.use("/apiglobalcode/admin", adminRoutes);
 app.use("/apiglobalcode/documentacion", documentacionRoutes);
 app.use("/apiglobalcode/empresas", empresasRoutes);
 app.use("/apiglobalcode/accesos", accesosRoutes);
+app.use("/apiglobalcode/perfiles", perfilesRoutes);
 
 export default app;

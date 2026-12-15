@@ -77,7 +77,7 @@ export const listarUsuarios = async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT u.idusuario, u.nombres, u.apellidos, u.correoregistro, u.rol,
-              u.test_enviado, u.creado_en,
+              u.test_enviado, u.perfiles_habilitado, u.creado_en,
               (
                 SELECT COUNT(DISTINCT p.tipo)
                 FROM proyectos p
@@ -140,6 +140,64 @@ export const eliminarUsuario = async (req, res) => {
     return res.json({ message: "Usuario eliminado correctamente" });
   } catch (error) {
     console.error("[admin:eliminarUsuario] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
+//#region Habilitar Sección "Documentación & Perfiles"
+export const actualizarPerfilesHabilitado = async (req, res) => {
+  const id = Number(req.params.id);
+  const { habilitado } = req.body;
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Identificador de usuario no válido" });
+  }
+
+  if (typeof habilitado !== "boolean") {
+    return res.status(400).json({ message: "Debes indicar si la sección se habilita o no" });
+  }
+
+  try {
+    const usuario = await pool.query(
+      `SELECT u.idusuario,
+              (
+                SELECT COUNT(DISTINCT p.tipo)
+                FROM proyectos p
+                WHERE p.idusuario = u.idusuario
+                  AND p.tipo IN ('backend', 'frontend', 'bd', 'readme')
+                  AND p.contenido IS NOT NULL
+                  AND octet_length(p.contenido) > 0
+              ) >= 4 AS archivos_completos
+         FROM usuarios u
+        WHERE u.idusuario = $1
+          AND (u.rol IS NULL OR u.rol NOT IN ('admin', 'superadmin'))`,
+      [id]
+    );
+
+    if (usuario.rows.length === 0) {
+      return res.status(404).json({ message: "Usuario no encontrado" });
+    }
+
+    if (habilitado && !usuario.rows[0].archivos_completos) {
+      return res.status(409).json({
+        code: "ARCHIVOS_INCOMPLETOS",
+        message:
+          "Solo se puede habilitar Documentación & Perfiles cuando el usuario tiene los archivos recibidos.",
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE usuarios
+          SET perfiles_habilitado = $1
+        WHERE idusuario = $2
+        RETURNING idusuario, perfiles_habilitado`,
+      [habilitado, id]
+    );
+
+    return res.json(result.rows[0]);
+  } catch (error) {
+    console.error("[admin:actualizarPerfilesHabilitado] Error:", error);
     return res.status(500).json({ message: "Error interno del servidor" });
   }
 };

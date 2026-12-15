@@ -4,6 +4,7 @@ import { adminAuthRequired, superadminRequired } from "../middlewares/adminAuth.
 import {
   adminLoginSchema,
   crearAdminSchema,
+  perfilesHabilitadoSchema,
   crearFolioEmpresaSchema,
   crearFolioAccesoSchema,
   actualizarFolioEmpresaSchema,
@@ -15,6 +16,7 @@ import {
   verifyAdmin,
   listarUsuarios,
   eliminarUsuario,
+  actualizarPerfilesHabilitado,
   listarAdmins,
   crearAdmin,
 } from "../controllers/admin.controller.js";
@@ -37,6 +39,12 @@ router.get("/verify", adminAuthRequired, verifyAdmin);
 
 router.get("/usuarios", adminAuthRequired, listarUsuarios);
 router.delete("/usuarios/:id", adminAuthRequired, eliminarUsuario);
+router.patch(
+  "/usuarios/:id/perfiles-habilitado",
+  adminAuthRequired,
+  validateSchema(perfilesHabilitadoSchema),
+  actualizarPerfilesHabilitado
+);
 router.get("/admins", adminAuthRequired, listarAdmins);
 router.post(
   "/admins",

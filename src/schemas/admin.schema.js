@@ -21,6 +21,10 @@ export const crearAdminSchema = z.object({
     .min(6, { message: "La contraseña debe tener al menos 6 caracteres" }),
 });
 
+export const perfilesHabilitadoSchema = z.object({
+  habilitado: z.boolean({ required_error: "habilitado es requerido" }),
+});
+
 const folioField = z
   .string({ required_error: "folio es requerido" })
   .trim()

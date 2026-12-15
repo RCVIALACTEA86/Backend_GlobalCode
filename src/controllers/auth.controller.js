@@ -55,6 +55,7 @@ export const register = async (req, res) => {
       nombres,
       apellidos,
       correoRegistro,
+      perfilesHabilitado: false,
     });
   } catch (error) {
     await client?.query("ROLLBACK").catch(() => {});
@@ -78,7 +79,7 @@ export const login = async (req, res) => {
 
   try {
     const result = await pool.query(
-      "SELECT idusuario, nombres, apellidos, correoregistro, password, token_version FROM usuarios WHERE correoRegistro=$1",
+      "SELECT idusuario, nombres, apellidos, correoregistro, password, token_version, perfiles_habilitado FROM usuarios WHERE correoRegistro=$1",
       [correoRegistro]
     );
 
@@ -110,6 +111,7 @@ export const login = async (req, res) => {
       nombres: result.rows[0].nombres,
       apellidos: result.rows[0].apellidos,
       correoRegistro: result.rows[0].correoregistro,
+      perfilesHabilitado: Boolean(result.rows[0].perfiles_habilitado),
     });
   } catch (error) {
     console.error("[auth:login] Error:", error);
@@ -141,7 +143,7 @@ export const verifyToken = async (req, res) => {
 
   try {
     const result = await pool.query(
-      "SELECT idusuario, nombres, apellidos, correoregistro, token_version FROM usuarios WHERE idUsuario=$1",
+      "SELECT idusuario, nombres, apellidos, correoregistro, token_version, perfiles_habilitado FROM usuarios WHERE idUsuario=$1",
       [user.id]
     );
 
@@ -159,6 +161,7 @@ export const verifyToken = async (req, res) => {
       nombres: result.rows[0].nombres,
       apellidos: result.rows[0].apellidos,
       correoRegistro: result.rows[0].correoregistro,
+      perfilesHabilitado: Boolean(result.rows[0].perfiles_habilitado),
       mensaje: "Validación-Token: OK!!",
     });
   } catch (error) {
