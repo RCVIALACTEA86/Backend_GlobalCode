@@ -76,10 +76,25 @@ export const verifyAdmin = (req, res) => {
 export const listarUsuarios = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT idusuario, nombres, apellidos, correoregistro, rol, test_enviado, creado_en
-       FROM usuarios
-       WHERE rol IS NULL OR rol NOT IN ('admin', 'superadmin')
-       ORDER BY creado_en DESC, idusuario DESC`
+      `SELECT u.idusuario, u.nombres, u.apellidos, u.correoregistro, u.rol,
+              u.test_enviado, u.creado_en,
+              p.creado_en AS plan_adquirido_en,
+              p.monto AS plan_monto,
+              COALESCE(
+                p.metadata->>'tipo',
+                CASE WHEN p.stripe_subscription_id IS NOT NULL THEN 'ilimitado' END
+              ) AS plan_tipo
+       FROM usuarios u
+       LEFT JOIN LATERAL (
+         SELECT creado_en, monto, metadata, stripe_subscription_id
+         FROM pagos
+         WHERE idusuario = u.idusuario
+           AND estado = 'paid'
+         ORDER BY creado_en DESC, idpago DESC
+         LIMIT 1
+       ) p ON true
+       WHERE u.rol IS NULL OR u.rol NOT IN ('admin', 'superadmin')
+       ORDER BY u.creado_en DESC, u.idusuario DESC`
     );
 
     return res.json(result.rows);
