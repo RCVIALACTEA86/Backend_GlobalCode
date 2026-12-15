@@ -14,6 +14,7 @@ import {
   logoutAdmin,
   verifyAdmin,
   listarUsuarios,
+  eliminarUsuario,
   listarAdmins,
   crearAdmin,
 } from "../controllers/admin.controller.js";
@@ -35,6 +36,7 @@ router.post("/logout", logoutAdmin);
 router.get("/verify", adminAuthRequired, verifyAdmin);
 
 router.get("/usuarios", adminAuthRequired, listarUsuarios);
+router.delete("/usuarios/:id", adminAuthRequired, eliminarUsuario);
 router.get("/admins", adminAuthRequired, listarAdmins);
 router.post(
   "/admins",

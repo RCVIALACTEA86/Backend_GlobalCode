@@ -90,6 +90,38 @@ export const listarUsuarios = async (req, res) => {
 };
 //#endregion
 
+//#region Eliminar Usuario Registrado
+export const eliminarUsuario = async (req, res) => {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Identificador de usuario no válido" });
+  }
+
+  if (id === req.admin.id) {
+    return res.status(403).json({ message: "No puedes eliminar tu propia cuenta" });
+  }
+
+  try {
+    const result = await pool.query(
+      `DELETE FROM usuarios
+       WHERE idusuario=$1 AND (rol IS NULL OR rol NOT IN ('admin', 'superadmin'))
+       RETURNING idusuario`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "Usuario no encontrado" });
+    }
+
+    return res.json({ message: "Usuario eliminado correctamente" });
+  } catch (error) {
+    console.error("[admin:eliminarUsuario] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
 //#region Listar Cuentas de Administración
 export const listarAdmins = async (req, res) => {
   try {
