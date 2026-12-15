@@ -78,6 +78,14 @@ export const listarUsuarios = async (req, res) => {
     const result = await pool.query(
       `SELECT u.idusuario, u.nombres, u.apellidos, u.correoregistro, u.rol,
               u.test_enviado, u.creado_en,
+              (
+                SELECT COUNT(DISTINCT p.tipo)
+                FROM proyectos p
+                WHERE p.idusuario = u.idusuario
+                  AND p.tipo IN ('backend', 'frontend', 'bd', 'readme')
+                  AND p.contenido IS NOT NULL
+                  AND octet_length(p.contenido) > 0
+              ) >= 4 AS archivos_completos,
               p.creado_en AS plan_adquirido_en,
               p.monto AS plan_monto,
               COALESCE(
