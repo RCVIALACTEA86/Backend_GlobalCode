@@ -30,6 +30,11 @@ import {
   actualizarFolioAcceso,
   eliminarFolioAcceso,
 } from "../controllers/adminFolios.controller.js";
+import {
+  listarDocumentosUsuarios,
+  descargarDocumentoProyecto,
+  descargarDocumentoPerfil,
+} from "../controllers/adminDocumentos.controller.js";
 
 const router = Router();
 
@@ -83,5 +88,17 @@ router.put(
   actualizarFolioAcceso
 );
 router.delete("/folios/accesos/:id", adminAuthRequired, eliminarFolioAcceso);
+
+router.get("/documentos", adminAuthRequired, listarDocumentosUsuarios);
+router.get(
+  "/documentos/proyectos/:id/descargar",
+  adminAuthRequired,
+  descargarDocumentoProyecto
+);
+router.get(
+  "/documentos/perfiles/:idusuario/descargar",
+  adminAuthRequired,
+  descargarDocumentoPerfil
+);
 
 export default router;
