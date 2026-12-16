@@ -82,10 +82,10 @@ export const listarUsuarios = async (req, res) => {
                 SELECT COUNT(DISTINCT p.tipo)
                 FROM proyectos p
                 WHERE p.idusuario = u.idusuario
-                  AND p.tipo IN ('backend', 'frontend', 'bd', 'readme')
+                  AND p.tipo IN ('backend', 'bd', 'readme')
                   AND p.contenido IS NOT NULL
                   AND octet_length(p.contenido) > 0
-              ) >= 4 AS archivos_completos,
+              ) >= 3 AS archivos_completos,
               p.creado_en AS plan_adquirido_en,
               p.monto AS plan_monto,
               COALESCE(
@@ -165,10 +165,10 @@ export const actualizarPerfilesHabilitado = async (req, res) => {
                 SELECT COUNT(DISTINCT p.tipo)
                 FROM proyectos p
                 WHERE p.idusuario = u.idusuario
-                  AND p.tipo IN ('backend', 'frontend', 'bd', 'readme')
+                  AND p.tipo IN ('backend', 'bd', 'readme')
                   AND p.contenido IS NOT NULL
                   AND octet_length(p.contenido) > 0
-              ) >= 4 AS archivos_completos
+              ) >= 3 AS archivos_completos
          FROM usuarios u
         WHERE u.idusuario = $1
           AND (u.rol IS NULL OR u.rol NOT IN ('admin', 'superadmin'))`,

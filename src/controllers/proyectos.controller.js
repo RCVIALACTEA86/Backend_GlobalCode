@@ -1,7 +1,8 @@
 import { pool } from "../db.js";
 import { loadAcceso } from "../libs/acceso.js";
 
-const TIPOS_REQUERIDOS = ["backend", "frontend", "bd", "readme"];
+// El Frontend es opcional: no es necesario cargarlo para enviar la petición.
+const TIPOS_REQUERIDOS = ["backend", "bd", "readme"];
 const FOLIO_REGEX = /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{12}$/;
 
 export const subirProyecto = async (req, res) => {
