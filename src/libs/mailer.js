@@ -119,6 +119,79 @@ export function crearTransportador(config) {
   });
 }
 
+const configPuenteCorreo = () => ({
+  url: String(process.env.CPANEL_MAIL_URL || "").trim(),
+  secret: String(process.env.CPANEL_MAIL_SECRET || "").trim(),
+});
+
+export const isCpanelBridgeConfigured = () => {
+  const { url, secret } = configPuenteCorreo();
+  return Boolean(url && secret);
+};
+
+const solicitarPuenteCorreo = async (payload) => {
+  const { url, secret } = configPuenteCorreo();
+  if (!url || !secret) {
+    throw new Error("El puente de correo de cPanel no está configurado");
+  }
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GlobalCode-Secret": secret,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(45000),
+    });
+  } catch (error) {
+    throw new Error(`No se pudo conectar con el puente de correo de cPanel: ${error.message}`);
+  }
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok || !data?.ok) {
+    const detalle = data?.error || `respuesta HTTP ${response.status}`;
+    throw new Error(`El puente de correo de cPanel rechazó la solicitud: ${detalle}`);
+  }
+
+  return data;
+};
+
+export const probarPuenteCorreo = async () => solicitarPuenteCorreo({ action: "ping" });
+
+const enviarCorreoPorPuente = async ({ to, subject, html, attachments, config }) => {
+  const fromEmail = String(config.remitente_correo || config.usuario || "").trim();
+  const adjuntos = (attachments || []).map((item) => {
+    const contenido = Buffer.isBuffer(item.content)
+      ? item.content
+      : Buffer.from(String(item.content ?? ""), "utf8");
+    return {
+      filename: item.filename || "adjunto",
+      contentType: item.contentType || "application/octet-stream",
+      cid: item.cid || "",
+      contentBase64: contenido.toString("base64"),
+    };
+  });
+
+  return solicitarPuenteCorreo({
+    action: "send",
+    to,
+    subject,
+    html,
+    fromName: config.remitente_nombre || "CodeGlobal",
+    fromEmail,
+    attachments: adjuntos,
+  });
+};
+
 // Envío de correo con la configuración guardada (preparado para notificaciones
 // automáticas). Requiere que la configuración esté activa y completa.
 export async function enviarCorreo({
@@ -131,13 +204,19 @@ export async function enviarCorreo({
   attachments = [],
 }) {
   const config = await loadCorreoConfig(configId);
-  if (
-    !config ||
-    config.activo === false ||
-    !config.host ||
-    !config.usuario ||
-    !config.password
-  ) {
+  const remitente = config
+    ? String(config.remitente_correo || config.usuario || "").trim()
+    : "";
+
+  if (!config || config.activo === false || !remitente) {
+    throw new Error("El correo saliente no está configurado o está desactivado");
+  }
+
+  if (isCpanelBridgeConfigured()) {
+    return enviarCorreoPorPuente({ to, subject, html, attachments, config });
+  }
+
+  if (!config.host || !config.usuario || !config.password) {
     throw new Error("El correo saliente no está configurado o está desactivado");
   }
 
@@ -146,7 +225,7 @@ export async function enviarCorreo({
     return await transporter.sendMail({
       from: {
         name: config.remitente_nombre || "CodeGlobal",
-        address: config.remitente_correo || config.usuario,
+        address: remitente,
       },
       to,
       subject,

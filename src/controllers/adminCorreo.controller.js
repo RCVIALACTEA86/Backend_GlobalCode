@@ -6,6 +6,8 @@ import {
   listarCorreosConfig,
   configPublica,
   crearTransportador,
+  isCpanelBridgeConfigured,
+  probarPuenteCorreo,
 } from "../libs/mailer.js";
 
 const parseId = (value) => {
@@ -236,17 +238,29 @@ export const probarConexionCorreo = async (req, res) => {
     }
 
     const row = await loadCorreoConfig(id);
-    if (id != null && !row) {
-      return res.status(404).json({ message: "Configuración de correo no encontrada" });
+    if (!row) {
+      if (id != null) {
+        return res.status(404).json({ message: "Configuración de correo no encontrada" });
+      }
+      return res.status(400).json({
+        message:
+          "Guarda primero una configuración de correo completa antes de probar la conexión.",
+      });
     }
 
-    if (
-      !row ||
-      !row.host ||
-      !row.usuario ||
-      !row.password ||
-      !descifrarSecreto(row.password)
-    ) {
+    if (isCpanelBridgeConfigured()) {
+      if (!row.usuario && !row.remitente_correo) {
+        return res.status(400).json({
+          message: "La configuración de correo seleccionada está incompleta",
+        });
+      }
+      await probarPuenteCorreo();
+      return res.json({
+        message: "Conexión con el puente de correo de cPanel verificada correctamente.",
+      });
+    }
+
+    if (!row.host || !row.usuario || !row.password || !descifrarSecreto(row.password)) {
       return res.status(400).json({
         message:
           "Guarda primero una configuración de correo completa antes de probar la conexión.",
@@ -260,8 +274,9 @@ export const probarConexionCorreo = async (req, res) => {
   } catch (error) {
     console.error("[admin:probarConexionCorreo] Error:", error.message);
     return res.status(502).json({
-      message:
-        "No se pudo conectar con el servidor SMTP. Verifica el servidor, puerto, seguridad y credenciales.",
+      message: isCpanelBridgeConfigured()
+        ? "No se pudo conectar con el puente de correo de cPanel."
+        : "No se pudo conectar con el servidor SMTP. Verifica el servidor, puerto, seguridad y credenciales.",
       detail: error.message,
     });
   } finally {

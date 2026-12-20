@@ -1,5 +1,10 @@
 import { pool } from "../db.js";
-import { descifrarSecreto, enviarCorreo, loadCorreoConfig } from "../libs/mailer.js";
+import {
+  descifrarSecreto,
+  enviarCorreo,
+  isCpanelBridgeConfigured,
+  loadCorreoConfig,
+} from "../libs/mailer.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -42,7 +47,13 @@ export const procesarCorreoAutomatico = async (req, res) => {
         message: "El correo remitente seleccionado está inactivo",
       });
     }
-    if (
+    if (isCpanelBridgeConfigured()) {
+      if (!config.usuario && !config.remitente_correo) {
+        return res.status(400).json({
+          message: "La configuración de correo seleccionada está incompleta",
+        });
+      }
+    } else if (
       !config.host ||
       !config.usuario ||
       !config.password ||
