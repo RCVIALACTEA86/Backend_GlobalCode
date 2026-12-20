@@ -156,7 +156,8 @@ CREATE TABLE IF NOT EXISTS accesos (
   correo_aspirante      VARCHAR(180),
   folio                 CHAR(12) NOT NULL UNIQUE,
   fecha                 TIMESTAMP NOT NULL DEFAULT now(),
-  estatus               VARCHAR(30) NOT NULL DEFAULT 'activo'
+  estatus               VARCHAR(30) NOT NULL DEFAULT 'activo',
+  correo_enviado        BOOLEAN NOT NULL DEFAULT false
 );
 
 ALTER TABLE accesos ALTER COLUMN folio TYPE CHAR(12);
@@ -166,9 +167,68 @@ UPDATE accesos SET folio = 'ACCESO000001' WHERE folio = 'ACCESO0001';
 ALTER TABLE accesos
   ADD COLUMN IF NOT EXISTS correo_aspirante VARCHAR(180);
 
+-- Indica si ya se envió correo al aspirante (instalaciones existentes).
+ALTER TABLE accesos
+  ADD COLUMN IF NOT EXISTS correo_enviado BOOLEAN NOT NULL DEFAULT false;
+
 INSERT INTO accesos (nombres_aspirante, apellidos_aspirante, folio, estatus)
 VALUES ('Aspirante', 'Prueba', 'ACCESO000001', 'activo')
 ON CONFLICT (folio) DO NOTHING;
+
+-- Configuración de correo saliente (SMTP de un correo personalizado de cPanel).
+-- Fila única (id = 1); la contraseña se guarda cifrada por la aplicación.
+CREATE TABLE IF NOT EXISTS correo_config (
+  id                SERIAL PRIMARY KEY,
+  activo            BOOLEAN NOT NULL DEFAULT true,
+  predeterminado    BOOLEAN NOT NULL DEFAULT false,
+  host              VARCHAR(255),
+  puerto            INTEGER,
+  seguro            BOOLEAN NOT NULL DEFAULT true,
+  usuario           VARCHAR(255),
+  password          VARCHAR(1024),
+  remitente_nombre  VARCHAR(255),
+  remitente_correo  VARCHAR(255),
+  actualizado_en    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Varias cuentas de correo configurables (instalaciones existentes).
+ALTER TABLE correo_config DROP CONSTRAINT IF EXISTS correo_config_id_check;
+ALTER TABLE correo_config
+  ADD COLUMN IF NOT EXISTS predeterminado BOOLEAN NOT NULL DEFAULT false;
+CREATE SEQUENCE IF NOT EXISTS correo_config_id_seq OWNED BY correo_config.id;
+ALTER TABLE correo_config ALTER COLUMN id SET DEFAULT nextval('correo_config_id_seq');
+SELECT setval(
+  'correo_config_id_seq',
+  COALESCE((SELECT MAX(id) FROM correo_config), 0) + 1,
+  false
+);
+UPDATE correo_config
+   SET predeterminado = true
+ WHERE id = (SELECT MIN(id) FROM correo_config)
+   AND NOT EXISTS (SELECT 1 FROM correo_config WHERE predeterminado);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_correo_config_predeterminado
+  ON correo_config (predeterminado)
+  WHERE predeterminado;
+
+-- Plantillas HTML para correos automáticos.
+CREATE TABLE IF NOT EXISTS plantillas_correo (
+  id                   SERIAL PRIMARY KEY,
+  nombre               VARCHAR(150) NOT NULL,
+  tipo                 VARCHAR(40) NOT NULL CHECK (tipo IN ('registro_usuario', 'recepcion_documentos')),
+  asunto               VARCHAR(255) NOT NULL,
+  contenido_html       TEXT NOT NULL,
+  firma_imagen         BYTEA,
+  firma_imagen_mime    VARCHAR(100),
+  firma_imagen_nombre  VARCHAR(255),
+  firma_imagen_tamano  INTEGER,
+  creado_en            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE plantillas_correo ADD COLUMN IF NOT EXISTS firma_imagen BYTEA;
+ALTER TABLE plantillas_correo ADD COLUMN IF NOT EXISTS firma_imagen_mime VARCHAR(100);
+ALTER TABLE plantillas_correo ADD COLUMN IF NOT EXISTS firma_imagen_nombre VARCHAR(255);
+ALTER TABLE plantillas_correo ADD COLUMN IF NOT EXISTS firma_imagen_tamano INTEGER;
 
 -- Documentación & Perfiles: un solo archivo .zip/.rar por usuario con sus
 -- documentos escaneados (CURP, INE, estudios y comprobante de domicilio).

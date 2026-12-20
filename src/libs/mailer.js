@@ -1,0 +1,161 @@
+import crypto from "node:crypto";
+import nodemailer from "nodemailer";
+import { pool } from "../db.js";
+import { KEY_SECRET } from "../config.js";
+
+const ALGORITHM = "aes-256-gcm";
+const encryptionKey = crypto.scryptSync(KEY_SECRET, "globalcode-correo-config", 32);
+
+export function cifrarSecreto(texto) {
+  if (!texto) return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv(ALGORITHM, encryptionKey, iv);
+  const datos = Buffer.concat([cipher.update(String(texto), "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString("hex")}:${tag.toString("hex")}:${datos.toString("hex")}`;
+}
+
+export function descifrarSecreto(payload) {
+  if (!payload) return "";
+  try {
+    const [version, ivHex, tagHex, datosHex] = String(payload).split(":");
+    if (version !== "v1" || !ivHex || !tagHex || !datosHex) return "";
+    const decipher = crypto.createDecipheriv(
+      ALGORITHM,
+      encryptionKey,
+      Buffer.from(ivHex, "hex")
+    );
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+    const datos = Buffer.concat([
+      decipher.update(Buffer.from(datosHex, "hex")),
+      decipher.final(),
+    ]);
+    return datos.toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+const CORREO_COLUMNS = `id, activo, predeterminado, host, puerto, seguro, usuario, password,
+                        remitente_nombre, remitente_correo, actualizado_en`;
+
+export async function listarCorreosConfig() {
+  const { rows } = await pool.query(
+    `SELECT ${CORREO_COLUMNS}
+       FROM correo_config
+      ORDER BY predeterminado DESC, id ASC`
+  );
+  return rows;
+}
+
+export async function loadCorreoConfig(id = null) {
+  if (id != null) {
+    const { rows } = await pool.query(
+      `SELECT ${CORREO_COLUMNS}
+         FROM correo_config
+        WHERE id = $1`,
+      [id]
+    );
+    return rows[0] ?? null;
+  }
+
+  const { rows } = await pool.query(
+    `SELECT ${CORREO_COLUMNS}
+       FROM correo_config
+      ORDER BY predeterminado DESC, activo DESC, id ASC
+      LIMIT 1`
+  );
+  return rows[0] ?? null;
+}
+
+export function configPublica(row) {
+  if (!row) {
+    return {
+      id: null,
+      configurado: false,
+      activo: true,
+      predeterminado: false,
+      host: "",
+      puerto: 465,
+      seguro: true,
+      usuario: "",
+      tienePassword: false,
+      remitente_nombre: "",
+      remitente_correo: "",
+      actualizado_en: null,
+    };
+  }
+
+  const password = descifrarSecreto(row.password);
+  return {
+    id: row.id,
+    configurado: Boolean(row.host && row.usuario && password),
+    activo: row.activo !== false,
+    predeterminado: row.predeterminado === true,
+    host: row.host || "",
+    puerto: Number(row.puerto) || 465,
+    seguro: row.seguro !== false,
+    usuario: row.usuario || "",
+    tienePassword: Boolean(password),
+    remitente_nombre: row.remitente_nombre || "",
+    remitente_correo: row.remitente_correo || "",
+    actualizado_en: row.actualizado_en,
+  };
+}
+
+export function crearTransportador(config) {
+  const password = descifrarSecreto(config.password);
+  if (!password) {
+    throw new Error("La contraseña del correo no está configurada o no se pudo leer");
+  }
+  return nodemailer.createTransport({
+    host: config.host,
+    port: Number(config.puerto),
+    secure: config.seguro !== false,
+    auth: { user: config.usuario, pass: password },
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 30000,
+  });
+}
+
+// Envío de correo con la configuración guardada (preparado para notificaciones
+// automáticas). Requiere que la configuración esté activa y completa.
+export async function enviarCorreo({
+  to,
+  subject,
+  text,
+  html,
+  replyTo,
+  configId = null,
+  attachments = [],
+}) {
+  const config = await loadCorreoConfig(configId);
+  if (
+    !config ||
+    config.activo === false ||
+    !config.host ||
+    !config.usuario ||
+    !config.password
+  ) {
+    throw new Error("El correo saliente no está configurado o está desactivado");
+  }
+
+  const transporter = crearTransportador(config);
+  try {
+    return await transporter.sendMail({
+      from: {
+        name: config.remitente_nombre || "CodeGlobal",
+        address: config.remitente_correo || config.usuario,
+      },
+      to,
+      subject,
+      text,
+      html,
+      attachments,
+      replyTo: replyTo || undefined,
+    });
+  } finally {
+    transporter.close();
+  }
+}

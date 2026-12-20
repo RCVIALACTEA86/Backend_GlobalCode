@@ -13,7 +13,7 @@ import accesosRoutes from "./routes/accesos.routes.js";
 import perfilesRoutes from "./routes/perfiles.routes.js";
 import { webhook as stripeWebhook } from "./controllers/payments.controller.js";
 
-const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5120")
+const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5140")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
