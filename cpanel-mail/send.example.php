@@ -52,6 +52,152 @@ function nombreArchivoSeguro(string $nombre): string
     return $nombre !== '' ? substr($nombre, 0, 120) : 'adjunto';
 }
 
+function smtpLeer($fp, array $esperados): array
+{
+    $lineas = [];
+    while (!feof($fp)) {
+        $linea = fgets($fp, 2048);
+        if ($linea === false) {
+            break;
+        }
+        $linea = rtrim($linea, "\r\n");
+        $lineas[] = $linea;
+        if (strlen($linea) < 4 || $linea[3] !== '-') {
+            break;
+        }
+    }
+
+    if (count($lineas) === 0) {
+        throw new RuntimeException('El servidor SMTP cerró la conexión sin responder');
+    }
+
+    $codigo = (int) substr($lineas[0], 0, 3);
+    if (!in_array($codigo, $esperados, true)) {
+        throw new RuntimeException('Error SMTP: ' . implode(' | ', $lineas));
+    }
+
+    return $lineas;
+}
+
+function escribirTodo($fp, string $data): void
+{
+    $total = strlen($data);
+    $escrito = 0;
+    while ($escrito < $total) {
+        $parte = @fwrite($fp, substr($data, $escrito));
+        if ($parte === false || $parte === 0) {
+            throw new RuntimeException('No se pudo escribir al servidor SMTP');
+        }
+        $escrito += $parte;
+    }
+}
+
+function smtpEnviar($fp, string $comando, array $esperados): array
+{
+    escribirTodo($fp, $comando . "\r\n");
+    return smtpLeer($fp, $esperados);
+}
+
+function smtpConectar(array $smtp): array
+{
+    $host = limpiarCabecera((string) ($smtp['host'] ?? ''));
+    $port = (int) ($smtp['port'] ?? 0);
+    $secure = !empty($smtp['secure']);
+    $user = limpiarCabecera((string) ($smtp['user'] ?? ''));
+    $password = (string) ($smtp['password'] ?? '');
+
+    if ($host === '' || $port < 1 || $port > 65535 || !correoValido($user) || $password === '') {
+        throw new RuntimeException('La configuración SMTP del remitente está incompleta');
+    }
+    if (!function_exists('stream_socket_client')) {
+        throw new RuntimeException('PHP no tiene habilitado stream_socket_client');
+    }
+
+    $contexto = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+            'peer_name' => $host,
+        ],
+    ]);
+
+    $transporte = $secure ? 'ssl://' : 'tcp://';
+    $errno = 0;
+    $errstr = '';
+    $fp = @stream_socket_client(
+        $transporte . $host . ':' . $port,
+        $errno,
+        $errstr,
+        20,
+        STREAM_CLIENT_CONNECT,
+        $contexto
+    );
+    if ($fp === false) {
+        $detalle = $errstr !== '' ? $errstr : 'error ' . $errno;
+        throw new RuntimeException('No se pudo conectar al servidor SMTP: ' . $detalle);
+    }
+    stream_set_timeout($fp, 20);
+
+    try {
+        smtpLeer($fp, [220]);
+
+        $ehloHost = gethostname();
+        if (!is_string($ehloHost) || $ehloHost === '') {
+            $ehloHost = 'localhost';
+        }
+        $ehloHost = preg_replace('/[^A-Za-z0-9.-]/', '', $ehloHost) ?? 'localhost';
+        if ($ehloHost === '') {
+            $ehloHost = 'localhost';
+        }
+
+        $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
+
+        if (!$secure) {
+            $texto = strtoupper(implode(' ', $respuestaEhlo));
+            if (strpos($texto, 'STARTTLS') !== false) {
+                smtpEnviar($fp, 'STARTTLS', [220]);
+                $ok = stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+                if ($ok !== true) {
+                    throw new RuntimeException('No se pudo iniciar TLS con el servidor SMTP');
+                }
+                $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
+            }
+        }
+
+        $capacidades = strtoupper(implode(' ', $respuestaEhlo));
+        $usaPlain = preg_match('/AUTH[ =][^\r\n]*PLAIN/', $capacidades) === 1;
+
+        if ($usaPlain) {
+            $token = base64_encode("\0" . $user . "\0" . $password);
+            $respuestaAuth = smtpEnviar($fp, 'AUTH PLAIN ' . $token, [235, 334]);
+            $codigoAuth = (int) substr($respuestaAuth[0], 0, 3);
+            if ($codigoAuth === 334) {
+                smtpEnviar($fp, $token, [235]);
+            }
+        } else {
+            smtpEnviar($fp, 'AUTH LOGIN', [334]);
+            smtpEnviar($fp, base64_encode($user), [334]);
+            smtpEnviar($fp, base64_encode($password), [235]);
+        }
+
+        return ['fp' => $fp];
+    } catch (Throwable $error) {
+        @fclose($fp);
+        throw $error;
+    }
+}
+
+function smtpCerrar($fp): void
+{
+    try {
+        @fwrite($fp, "QUIT\r\n");
+        @fgets($fp, 512);
+    } catch (Throwable $error) {
+    }
+    @fclose($fp);
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     responder(405, ['ok' => false, 'error' => 'Método no permitido']);
 }
@@ -79,17 +225,19 @@ if (!is_array($data)) {
 }
 
 $accion = isset($data['action']) ? (string) $data['action'] : 'send';
+$smtp = isset($data['smtp']) && is_array($data['smtp']) ? $data['smtp'] : [];
 
 if ($accion === 'ping') {
-    if (!function_exists('mail')) {
-        responder(500, [
-            'ok' => false,
-            'error' => 'La función mail() no está disponible en este servidor',
-        ]);
+    try {
+        $conexion = smtpConectar($smtp);
+        smtpCerrar($conexion['fp']);
+    } catch (Throwable $error) {
+        responder(502, ['ok' => false, 'error' => $error->getMessage()]);
     }
     responder(200, [
         'ok' => true,
         'service' => 'globalcode-cpanel-mail',
+        'smtp' => true,
         'php' => PHP_VERSION,
     ]);
 }
@@ -150,9 +298,23 @@ foreach ($attachments as $item) {
     ];
 }
 
+$dominio = 'localhost';
+$posArroba = strpos($fromEmail, '@');
+if ($posArroba !== false) {
+    $dominio = substr($fromEmail, $posArroba + 1);
+}
+$dominio = preg_replace('/[^A-Za-z0-9.-]/', '', $dominio) ?? 'localhost';
+if ($dominio === '') {
+    $dominio = 'localhost';
+}
+$messageId = '<' . bin2hex(random_bytes(16)) . '@' . $dominio . '>';
+
 $headers = [
-    'MIME-Version: 1.0',
+    'Date: ' . date(DATE_RFC2822),
+    'Message-ID: ' . $messageId,
     'From: ' . codificarCabecera($fromName) . ' <' . $fromEmail . '>',
+    'To: ' . $to,
+    'Subject: ' . codificarCabecera($subject),
     'X-Mailer: GlobalCode-CPanel-Bridge',
 ];
 if ($replyTo !== '') {
@@ -160,11 +322,13 @@ if ($replyTo !== '') {
 }
 
 if (count($adjuntos) === 0) {
+    $headers[] = 'MIME-Version: 1.0';
     $headers[] = 'Content-Type: text/html; charset=UTF-8';
     $headers[] = 'Content-Transfer-Encoding: base64';
     $body = chunk_split(base64_encode($html), 76, "\r\n");
 } else {
     $boundary = '=_GC_' . bin2hex(random_bytes(12));
+    $headers[] = 'MIME-Version: 1.0';
     $headers[] = 'Content-Type: multipart/related; boundary="' . $boundary . '"';
 
     $body = '--' . $boundary . "\r\n";
@@ -187,20 +351,31 @@ if (count($adjuntos) === 0) {
     $body .= '--' . $boundary . "--\r\n";
 }
 
-$enviado = @mail(
-    $to,
-    codificarCabecera($subject),
-    $body,
-    implode("\r\n", $headers),
-    '-f' . $fromEmail
-);
+$mensaje = implode("\r\n", $headers) . "\r\n\r\n" . $body;
+if (substr($mensaje, -2) !== "\r\n") {
+    $mensaje .= "\r\n";
+}
+$mensaje = preg_replace('/^\./m', '..', $mensaje) ?? $mensaje;
 
-if (!$enviado) {
-    error_log('[globalcode-cpanel-mail] No se pudo enviar correo a ' . $to);
-    responder(502, [
-        'ok' => false,
-        'error' => 'No se pudo enviar el correo mediante el servidor de cPanel',
-    ]);
+try {
+    $conexion = smtpConectar($smtp);
+    $fp = $conexion['fp'];
+
+    try {
+        smtpEnviar($fp, 'MAIL FROM:<' . $fromEmail . '>', [250]);
+        smtpEnviar($fp, 'RCPT TO:<' . $to . '>', [250, 251]);
+        smtpEnviar($fp, 'DATA', [354]);
+
+        escribirTodo($fp, $mensaje . ".\r\n");
+        smtpLeer($fp, [250]);
+        smtpCerrar($fp);
+    } catch (Throwable $error) {
+        @fclose($fp);
+        throw $error;
+    }
+} catch (Throwable $error) {
+    error_log('[globalcode-cpanel-mail] Error SMTP: ' . $error->getMessage());
+    responder(502, ['ok' => false, 'error' => $error->getMessage()]);
 }
 
 responder(200, ['ok' => true]);

@@ -248,22 +248,17 @@ export const probarConexionCorreo = async (req, res) => {
       });
     }
 
-    if (isCpanelBridgeConfigured()) {
-      if (!row.usuario && !row.remitente_correo) {
-        return res.status(400).json({
-          message: "La configuración de correo seleccionada está incompleta",
-        });
-      }
-      await probarPuenteCorreo();
-      return res.json({
-        message: "Conexión con el puente de correo de cPanel verificada correctamente.",
-      });
-    }
-
     if (!row.host || !row.usuario || !row.password || !descifrarSecreto(row.password)) {
       return res.status(400).json({
         message:
           "Guarda primero una configuración de correo completa antes de probar la conexión.",
+      });
+    }
+
+    if (isCpanelBridgeConfigured()) {
+      await probarPuenteCorreo(row);
+      return res.json({
+        message: "Conexión con el puente de correo de cPanel verificada correctamente.",
       });
     }
 

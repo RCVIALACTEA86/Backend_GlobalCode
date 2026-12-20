@@ -165,9 +165,34 @@ const solicitarPuenteCorreo = async (payload) => {
   return data;
 };
 
-export const probarPuenteCorreo = async () => solicitarPuenteCorreo({ action: "ping" });
+const construirSmtpPuente = (config) => {
+  const password = config?.password ? descifrarSecreto(config.password) : "";
+  if (!config?.host || !config?.usuario || !password) {
+    throw new Error("La configuración de correo seleccionada está incompleta");
+  }
+  return {
+    host: String(config.host).trim(),
+    port: Number(config.puerto) || 465,
+    secure: config.seguro !== false,
+    user: String(config.usuario).trim(),
+    password,
+  };
+};
 
-const enviarCorreoPorPuente = async ({ to, subject, html, attachments, config }) => {
+export const probarPuenteCorreo = async (config) =>
+  solicitarPuenteCorreo({
+    action: "ping",
+    smtp: construirSmtpPuente(config),
+  });
+
+const enviarCorreoPorPuente = async ({
+  to,
+  subject,
+  html,
+  replyTo,
+  attachments,
+  config,
+}) => {
   const fromEmail = String(config.remitente_correo || config.usuario || "").trim();
   const adjuntos = (attachments || []).map((item) => {
     const contenido = Buffer.isBuffer(item.content)
@@ -186,8 +211,10 @@ const enviarCorreoPorPuente = async ({ to, subject, html, attachments, config })
     to,
     subject,
     html,
+    replyTo: replyTo || "",
     fromName: config.remitente_nombre || "CodeGlobal",
     fromEmail,
+    smtp: construirSmtpPuente(config),
     attachments: adjuntos,
   });
 };
@@ -213,7 +240,7 @@ export async function enviarCorreo({
   }
 
   if (isCpanelBridgeConfigured()) {
-    return enviarCorreoPorPuente({ to, subject, html, attachments, config });
+    return enviarCorreoPorPuente({ to, subject, html, replyTo, attachments, config });
   }
 
   if (!config.host || !config.usuario || !config.password) {
