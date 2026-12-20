@@ -47,12 +47,8 @@ function escaparComillas(string $valor): string
 function construirFromHeader(string $nombre, string $correo): string
 {
     $nombre = limpiarCabecera($nombre);
-    if (
-        $nombre === ''
-        || strcasecmp($nombre, $correo) === 0
-        || strpos($nombre, '@') !== false
-    ) {
-        return $correo;
+    if ($nombre === '') {
+        $nombre = $correo;
     }
 
     if (preg_match('/^[\x20-\x7E]+$/', $nombre) === 1) {
@@ -62,7 +58,7 @@ function construirFromHeader(string $nombre, string $correo): string
     $nombre = preg_replace('/[<>()\[\]:;@\\\\,."\r\n]/', ' ', $nombre) ?? '';
     $nombre = trim(preg_replace('/\s+/', ' ', $nombre) ?? '');
     if ($nombre === '') {
-        return $correo;
+        return '"' . escaparComillas($correo) . '" <' . $correo . '>';
     }
 
     return codificarCabecera($nombre) . ' <' . $correo . '>';
