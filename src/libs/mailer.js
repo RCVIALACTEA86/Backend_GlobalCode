@@ -194,6 +194,13 @@ const enviarCorreoPorPuente = async ({
   config,
 }) => {
   const fromEmail = String(config.remitente_correo || config.usuario || "").trim();
+  const nombreConfig = String(config.remitente_nombre || "").trim();
+  const fromName =
+    nombreConfig &&
+    nombreConfig.toLowerCase() !== fromEmail.toLowerCase() &&
+    !nombreConfig.includes("@")
+      ? nombreConfig
+      : "";
   const adjuntos = (attachments || []).map((item) => {
     const contenido = Buffer.isBuffer(item.content)
       ? item.content
@@ -212,7 +219,7 @@ const enviarCorreoPorPuente = async ({
     subject,
     html,
     replyTo: replyTo || "",
-    fromName: config.remitente_nombre || "CodeGlobal",
+    fromName,
     fromEmail,
     smtp: construirSmtpPuente(config),
     attachments: adjuntos,

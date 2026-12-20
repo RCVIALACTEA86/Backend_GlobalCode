@@ -39,6 +39,35 @@ function codificarCabecera(string $valor): string
     return '=?UTF-8?B?' . base64_encode(limpiarCabecera($valor)) . '?=';
 }
 
+function escaparComillas(string $valor): string
+{
+    return str_replace(['\\', '"'], ['\\\\', '\\"'], $valor);
+}
+
+function construirFromHeader(string $nombre, string $correo): string
+{
+    $nombre = limpiarCabecera($nombre);
+    if (
+        $nombre === ''
+        || strcasecmp($nombre, $correo) === 0
+        || strpos($nombre, '@') !== false
+    ) {
+        return $correo;
+    }
+
+    if (preg_match('/^[\x20-\x7E]+$/', $nombre) === 1) {
+        return '"' . escaparComillas($nombre) . '" <' . $correo . '>';
+    }
+
+    $nombre = preg_replace('/[<>()\[\]:;@\\\\,."\r\n]/', ' ', $nombre) ?? '';
+    $nombre = trim(preg_replace('/\s+/', ' ', $nombre) ?? '');
+    if ($nombre === '') {
+        return $correo;
+    }
+
+    return codificarCabecera($nombre) . ' <' . $correo . '>';
+}
+
 function correoValido(string $correo): bool
 {
     return $correo !== '' && filter_var($correo, FILTER_VALIDATE_EMAIL) !== false;
@@ -312,7 +341,7 @@ $messageId = '<' . bin2hex(random_bytes(16)) . '@' . $dominio . '>';
 $headers = [
     'Date: ' . date(DATE_RFC2822),
     'Message-ID: ' . $messageId,
-    'From: ' . codificarCabecera($fromName) . ' <' . $fromEmail . '>',
+    'From: ' . construirFromHeader($fromName, $fromEmail),
     'To: ' . $to,
     'Subject: ' . codificarCabecera($subject),
     'X-Mailer: GlobalCode-CPanel-Bridge',
