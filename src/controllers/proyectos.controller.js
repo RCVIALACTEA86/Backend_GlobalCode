@@ -114,7 +114,7 @@ export const enviarPeticionTest = async (req, res) => {
     if (acceso.unicoVencido && !acceso.suscripcionActiva) {
       return res.status(403).json({
         message:
-          "Tu acceso de 24 horas ha vencido. Paga de nuevo ($40) o contrata el plan mensual ($90) para enviar otra petición.",
+          "Tu acceso de 24 horas ha vencido. Paga de nuevo ($35) o contrata el plan mensual ($90) para enviar otra petición.",
         code: "ACCESO_VENCIDO",
       });
     }
@@ -130,7 +130,7 @@ export const enviarPeticionTest = async (req, res) => {
     if (!acceso.tieneAcceso) {
       return res.status(402).json({
         message:
-          "Debes pagar un acceso de 24 horas ($40) o el plan mensual ilimitado ($90) para enviar el test.",
+          "Debes pagar un acceso de 24 horas ($35) o el plan mensual ilimitado ($90) para enviar el test.",
         code: "PAGO_REQUERIDO",
       });
     }
