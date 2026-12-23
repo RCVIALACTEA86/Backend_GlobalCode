@@ -123,6 +123,141 @@ function smtpEnviar($fp, string $comando, array $esperados): array
     return smtpLeer($fp, $esperados);
 }
 
+function esHostLoopback(string $host): bool
+{
+    $limpio = strtolower(trim($host, '[]'));
+    return $limpio === 'localhost' || $limpio === '127.0.0.1' || $limpio === '::1';
+}
+
+function obtenerHostnameServidor(): string
+{
+    $actual = gethostname();
+    if (!is_string($actual) || $actual === '') {
+        return '';
+    }
+    $limpio = preg_replace('/[^A-Za-z0-9.-]/', '', trim($actual)) ?? '';
+    return strpos($limpio, '.') !== false && !esHostLoopback($limpio) ? $limpio : '';
+}
+
+function construirCandidatosSmtp(string $host, string $user): array
+{
+    $candidatos = [];
+    $vistos = [];
+
+    $agregar = static function (string $connectHost, string $peerName) use (&$candidatos, &$vistos): void {
+        $connectHost = trim($connectHost);
+        $peerName = trim($peerName);
+        if ($connectHost === '' || $peerName === '' || esHostLoopback($peerName)) {
+            return;
+        }
+        $clave = strtolower($connectHost . '|' . $peerName);
+        if (isset($vistos[$clave])) {
+            return;
+        }
+        $vistos[$clave] = true;
+        $candidatos[] = [
+            'connectHost' => $connectHost,
+            'peerName' => $peerName,
+        ];
+    };
+
+    // 1. Intento directo al host configurado (p. ej. mxmexsrv100.edr.com.mx o SMTP externo)
+    if (!esHostLoopback($host)) {
+        $agregar($host, $host);
+        // 2. Fallback por loopback local conservando SNI y validación TLS del dominio (p. ej. mail.etronic.com.mx)
+        $agregar('127.0.0.1', $host);
+    }
+
+    // 3. Fallback usando el dominio del correo usuario sobre loopback local
+    $posArroba = strpos($user, '@');
+    if ($posArroba !== false) {
+        $dominioUsuario = preg_replace('/[^A-Za-z0-9.-]/', '', substr($user, $posArroba + 1)) ?? '';
+        if ($dominioUsuario !== '' && strpos($dominioUsuario, '.') !== false && !esHostLoopback($dominioUsuario)) {
+            $agregar('127.0.0.1', 'mail.' . $dominioUsuario);
+            $agregar('127.0.0.1', $dominioUsuario);
+        }
+    }
+
+    // 4. Fallback al hostname propio del servidor cPanel (WHM Service SSL) directo y por loopback
+    $serverHostname = obtenerHostnameServidor();
+    if ($serverHostname !== '') {
+        $agregar($serverHostname, $serverHostname);
+        $agregar('127.0.0.1', $serverHostname);
+    }
+
+    return $candidatos;
+}
+
+function smtpAbrirCanal(
+    string $connectHost,
+    string $peerName,
+    int $port,
+    bool $secure,
+    string $ehloHost
+): array {
+    $contexto = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+            'peer_name' => $peerName,
+            'SNI_enabled' => true,
+        ],
+    ]);
+
+    $transporte = $secure ? 'ssl://' : 'tcp://';
+    $objetivo = strpos($connectHost, ':') !== false && $connectHost[0] !== '['
+        ? '[' . $connectHost . ']'
+        : $connectHost;
+
+    $errno = 0;
+    $errstr = '';
+    $fp = @stream_socket_client(
+        $transporte . $objetivo . ':' . $port,
+        $errno,
+        $errstr,
+        15,
+        STREAM_CLIENT_CONNECT,
+        $contexto
+    );
+    if ($fp === false) {
+        $detalle = $errstr !== '' ? $errstr : 'error ' . $errno;
+        throw new RuntimeException(
+            'No se pudo conectar al servidor SMTP (' . $connectHost . ':' . $port . '): ' . $detalle
+        );
+    }
+    stream_set_timeout($fp, 20);
+
+    try {
+        smtpLeer($fp, [220]);
+        $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
+
+        if (!$secure) {
+            $texto = strtoupper(implode(' ', $respuestaEhlo));
+            if (strpos($texto, 'STARTTLS') !== false) {
+                smtpEnviar($fp, 'STARTTLS', [220]);
+                $ok = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+                if ($ok !== true) {
+                    throw new RuntimeException(
+                        'No se pudo iniciar TLS con el servidor SMTP (' . $connectHost . ' / ' . $peerName . ')'
+                    );
+                }
+                $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
+            }
+        }
+
+        return [
+            'fp' => $fp,
+            'ehlo' => $respuestaEhlo,
+            'connectHost' => $connectHost,
+            'peerName' => $peerName,
+        ];
+    } catch (Throwable $error) {
+        @fclose($fp);
+        throw $error;
+    }
+}
+
 function smtpConectar(array $smtp): array
 {
     $host = limpiarCabecera((string) ($smtp['host'] ?? ''));
@@ -138,58 +273,52 @@ function smtpConectar(array $smtp): array
         throw new RuntimeException('PHP no tiene habilitado stream_socket_client');
     }
 
-    $contexto = stream_context_create([
-        'ssl' => [
-            'verify_peer' => true,
-            'verify_peer_name' => true,
-            'allow_self_signed' => false,
-            'peer_name' => $host,
-        ],
-    ]);
-
-    $transporte = $secure ? 'ssl://' : 'tcp://';
-    $errno = 0;
-    $errstr = '';
-    $fp = @stream_socket_client(
-        $transporte . $host . ':' . $port,
-        $errno,
-        $errstr,
-        20,
-        STREAM_CLIENT_CONNECT,
-        $contexto
-    );
-    if ($fp === false) {
-        $detalle = $errstr !== '' ? $errstr : 'error ' . $errno;
-        throw new RuntimeException('No se pudo conectar al servidor SMTP: ' . $detalle);
+    $ehloHost = gethostname();
+    if (!is_string($ehloHost) || $ehloHost === '') {
+        $ehloHost = 'localhost';
     }
-    stream_set_timeout($fp, 20);
+    $ehloHost = preg_replace('/[^A-Za-z0-9.-]/', '', $ehloHost) ?? 'localhost';
+    if ($ehloHost === '') {
+        $ehloHost = 'localhost';
+    }
+
+    $candidatos = construirCandidatosSmtp($host, $user);
+    if (count($candidatos) === 0) {
+        $candidatos[] = [
+            'connectHost' => $host,
+            'peerName' => $host,
+        ];
+    }
+
+    $canal = null;
+    $erroresConexion = [];
+    foreach ($candidatos as $candidato) {
+        try {
+            $canal = smtpAbrirCanal(
+                $candidato['connectHost'],
+                $candidato['peerName'],
+                $port,
+                $secure,
+                $ehloHost
+            );
+            break;
+        } catch (Throwable $error) {
+            $erroresConexion[] = $error->getMessage();
+        }
+    }
+
+    if ($canal === null) {
+        throw new RuntimeException(
+            count($erroresConexion) > 0
+                ? implode(' | ', $erroresConexion)
+                : 'No se pudo conectar al servidor SMTP'
+        );
+    }
+
+    $fp = $canal['fp'];
+    $respuestaEhlo = $canal['ehlo'];
 
     try {
-        smtpLeer($fp, [220]);
-
-        $ehloHost = gethostname();
-        if (!is_string($ehloHost) || $ehloHost === '') {
-            $ehloHost = 'localhost';
-        }
-        $ehloHost = preg_replace('/[^A-Za-z0-9.-]/', '', $ehloHost) ?? 'localhost';
-        if ($ehloHost === '') {
-            $ehloHost = 'localhost';
-        }
-
-        $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
-
-        if (!$secure) {
-            $texto = strtoupper(implode(' ', $respuestaEhlo));
-            if (strpos($texto, 'STARTTLS') !== false) {
-                smtpEnviar($fp, 'STARTTLS', [220]);
-                $ok = stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-                if ($ok !== true) {
-                    throw new RuntimeException('No se pudo iniciar TLS con el servidor SMTP');
-                }
-                $respuestaEhlo = smtpEnviar($fp, 'EHLO ' . $ehloHost, [250]);
-            }
-        }
-
         $capacidades = strtoupper(implode(' ', $respuestaEhlo));
         $usaPlain = preg_match('/AUTH[ =][^\r\n]*PLAIN/', $capacidades) === 1;
 
@@ -206,7 +335,11 @@ function smtpConectar(array $smtp): array
             smtpEnviar($fp, base64_encode($password), [235]);
         }
 
-        return ['fp' => $fp];
+        return [
+            'fp' => $fp,
+            'connectHost' => $canal['connectHost'],
+            'peerName' => $canal['peerName'],
+        ];
     } catch (Throwable $error) {
         @fclose($fp);
         throw $error;
@@ -263,6 +396,8 @@ if ($accion === 'ping') {
         'ok' => true,
         'service' => 'globalcode-cpanel-mail',
         'smtp' => true,
+        'connectedHost' => $conexion['connectHost'] ?? '',
+        'peerName' => $conexion['peerName'] ?? '',
         'php' => PHP_VERSION,
     ]);
 }
