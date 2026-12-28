@@ -16,6 +16,7 @@ import {
   logoutAdmin,
   verifyAdmin,
   listarUsuarios,
+  listarEventosPago,
   eliminarUsuario,
   actualizarPerfilesHabilitado,
   listarAdmins,
@@ -123,6 +124,7 @@ router.post("/logout", logoutAdmin);
 router.get("/verify", adminAuthRequired, verifyAdmin);
 
 router.get("/usuarios", adminAuthRequired, listarUsuarios);
+router.get("/pagos", adminAuthRequired, listarEventosPago);
 router.delete("/usuarios/:id", adminAuthRequired, eliminarUsuario);
 router.patch(
   "/usuarios/:id/perfiles-habilitado",

@@ -113,6 +113,47 @@ export const listarUsuarios = async (req, res) => {
 };
 //#endregion
 
+//#region Listar Eventos de Pago (Adquisiciones de Planes)
+export const listarEventosPago = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.idpago,
+              p.idusuario,
+              p.monto,
+              COALESCE(p.moneda, 'MXN') AS moneda,
+              p.estado,
+              p.creado_en AS pago_en,
+              COALESCE(
+                p.metadata->>'tipo',
+                CASE WHEN p.stripe_subscription_id IS NOT NULL THEN 'ilimitado' ELSE 'unico' END
+              ) AS plan_tipo,
+              u.nombres,
+              u.apellidos,
+              u.correoregistro,
+              u.creado_en AS usuario_registrado_en,
+              (
+                SELECT COUNT(DISTINCT pr.tipo)
+                FROM proyectos pr
+                WHERE pr.idusuario = u.idusuario
+                  AND pr.tipo IN ('backend', 'bd', 'readme')
+                  AND pr.contenido IS NOT NULL
+                  AND octet_length(pr.contenido) > 0
+              ) >= 3 AS archivos_completos
+         FROM pagos p
+         INNER JOIN usuarios u ON u.idusuario = p.idusuario
+        WHERE p.estado = 'paid'
+          AND (u.rol IS NULL OR u.rol NOT IN ('admin', 'superadmin'))
+        ORDER BY p.creado_en DESC, p.idpago DESC`
+    );
+
+    return res.json(result.rows);
+  } catch (error) {
+    console.error("[admin:listarEventosPago] Error:", error);
+    return res.status(500).json({ message: "Error interno del servidor" });
+  }
+};
+//#endregion
+
 //#region Eliminar Usuario Registrado
 export const eliminarUsuario = async (req, res) => {
   const id = Number(req.params.id);
